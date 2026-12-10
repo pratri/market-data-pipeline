@@ -1,0 +1,5 @@
+anthropic
+duckdb
+pandas
+pyarrow
+pyyaml

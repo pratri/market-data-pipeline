@@ -38,3 +38,6 @@ airflow.db
 airflow.cfg
 standalone_admin_password.txt
 .env.airflow
+
+# agent database (rebuilt by agent/build_db.py)
+agent/*.duckdb

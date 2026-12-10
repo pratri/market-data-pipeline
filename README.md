@@ -187,6 +187,13 @@ have negative stockholders' equity.
 
 Packaged workbook: [`tableau/sector_valuation_dashboard.twbx`](tableau/sector_valuation_dashboard.twbx)
 
+## Asking it questions
+
+[`agent/`](agent/) is a small agent that answers plain-English questions about the
+data. It writes SQL, runs it read-only against a local DuckDB copy of the models,
+and answers from the results. It gets 10 of 10 on a small set of questions with
+known answers, at well under a cent per question.
+
 ## Stack
 
 Python, Airflow 3, Docker, AWS (S3, EC2, IAM), Terraform, Snowflake, dbt,
