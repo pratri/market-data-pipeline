@@ -191,8 +191,9 @@ Packaged workbook: [`tableau/sector_valuation_dashboard.twbx`](tableau/sector_va
 
 [`agent/`](agent/) is a small agent that answers plain-English questions about the
 data. It writes SQL, runs it read-only against a local DuckDB copy of the models,
-and answers from the results. It gets 10 of 10 on a small set of questions with
-known answers, at well under a cent per question.
+and answers from the results. It comes with 41 test questions with known answers,
+including ones where the obvious query is wrong (Netflix's price across its
+split), ones the data can't answer, and requests to change the data.
 
 ## Stack
 
@@ -207,6 +208,7 @@ scripts/              ingestion + shared S3 helpers
 dbt/models/           staging → intermediate → marts (incl. mart_sector_daily)
 dbt/tests/            singular data tests
 tests/                DuckDB model run + ingestion unit tests, with fixtures
+agent/                question-answering agent, its tests and evals
 audit/                queries for checking the warehouse output by hand
 terraform/            S3, IAM, EC2, security group, Snowflake integration role
 snowflake_setup.sql   warehouse, stage and COPY INTO setup
@@ -231,8 +233,11 @@ resolves refs and Jinja and never runs the SQL, so CI also does:
 - `tests/test_ingestion.py`, unit tests for extraction rules the fixtures
   can't cover (first filing wins, form filtering, the largest-tag rule),
   since the fixtures were produced by ingestion.
+- `agent/test_agent.py`, which checks that the agent's SQL tool can't write or
+  read other files, and that the loop recovers from a failed query. It uses a
+  fake client, so it needs no API key.
 
-Both suites add made-up cases the fixtures don't have, like a fact tagged
+The first two add made-up cases the fixtures don't have, like a fact tagged
 years late, a cover count for one share class and a missing quarter.
 Without them, reverting those fixes would still pass. I reverted each of
 the data fixes above one at a time (16 of them) and every revert broke at
@@ -248,6 +253,8 @@ pip install duckdb pandas pyarrow pyyaml requests boto3
 python tests/test_ingestion.py
 python tests/run_models_duckdb.py
 ```
+
+The agent has its own steps in [`agent/README.md`](agent/README.md).
 
 A full `dbt build` against Snowflake is a separate job that only runs when
 triggered by hand, because the warehouse is on trial credits.

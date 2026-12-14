@@ -12,8 +12,13 @@ import anthropic
 
 from tools import DB_PATH, FUNCTIONS, TOOLS, connect
 
-MODEL = "claude-haiku-5-5"  # smallest model, plenty for writing SQL
-INPUT_PRICE, OUTPUT_PRICE = 0.10, 0.50  # dollars per million tokens
+MODEL = "claude-haiku-5-5"  # the cheapest one
+# dollars per million tokens: input, output, cached input
+PRICES = {
+    "claude-haiku-5-5": (0.10, 0.50, 0.01),
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10),
+    "claude-opus-5-5": (4.00, 20.00, 0.20),
+}
 MAX_TURNS = 10  # so a confused model can't loop forever
 
 
@@ -56,22 +61,26 @@ Get every number from a query, never from memory. If the data can't answer the
 question, say so. Keep answers short."""
 
 
-def price(usage):
-    """Dollar cost of one API call. Cache writes cost 1.25x input, reads 0.1x."""
-    tokens_in = (usage.input_tokens
-                 + 1.25 * (usage.cache_creation_input_tokens or 0)
-                 + 0.1 * (usage.cache_read_input_tokens or 0))
-    return (tokens_in * INPUT_PRICE + usage.output_tokens * OUTPUT_PRICE) / 1_000_000
+def price(usage, model):
+    """Dollar cost of one API call. Writing to the cache costs 1.25x input."""
+    input_price, output_price, cached_price = PRICES[model]
+    return (usage.input_tokens * input_price
+            + (usage.cache_creation_input_tokens or 0) * input_price * 1.25
+            + (usage.cache_read_input_tokens or 0) * cached_price
+            + usage.output_tokens * output_price) / 1_000_000
 
 
-def ask(client, messages, verbose=True):
-    """The agent loop: call the model, run the tools it asks for, repeat."""
+def ask(client, messages, model=MODEL, verbose=True):
+    """The agent loop: call the model, run the tools it asks for, repeat.
+
+    Returns the answer and what it cost in dollars.
+    """
     system = system_prompt()
     cost = 0
 
     for _ in range(MAX_TURNS):
         response = client.messages.create(
-            model=MODEL,
+            model=model,
             max_tokens=16000,
             system=system,
             tools=TOOLS,
@@ -82,7 +91,7 @@ def ask(client, messages, verbose=True):
         )
         # the API keeps no memory, so we send the whole history every time
         messages.append({"role": "assistant", "content": response.content})
-        cost += price(response.usage)
+        cost += price(response.usage, model)
 
         if response.stop_reason != "tool_use":
             break
@@ -103,13 +112,16 @@ def ask(client, messages, verbose=True):
                             "content": output, "is_error": failed})
         messages.append({"role": "user", "content": results})
     else:
-        return "Stopped: too many tool calls."
+        return "Stopped: too many tool calls.", cost
 
-    if verbose:
-        print(f"  (cost: {cost * 100:.3f} cents)")
     if response.stop_reason == "refusal":
-        return "The model declined to answer that."
-    return "".join(block.text for block in response.content if block.type == "text")
+        return "The model declined to answer that.", cost
+    return "".join(block.text for block in response.content if block.type == "text"), cost
+
+
+def show(client, messages):
+    answer, cost = ask(client, messages)
+    print(f"\n{answer}\n  ({cost * 100:.3f} cents)")
 
 
 def main():
@@ -119,14 +131,14 @@ def main():
     client = anthropic.Anthropic()
 
     if len(sys.argv) > 1:
-        print(ask(client, [{"role": "user", "content": " ".join(sys.argv[1:])}]))
+        show(client, [{"role": "user", "content": " ".join(sys.argv[1:])}])
         return
 
     print("Ask about the market data. Press Enter on an empty line to quit.")
     messages = []  # kept between questions so follow-ups work
     while question := input("\n> ").strip():
         messages.append({"role": "user", "content": question})
-        print(ask(client, messages))
+        show(client, messages)
 
 
 if __name__ == "__main__":

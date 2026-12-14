@@ -1,56 +1,84 @@
-"""Test the agent on questions with known answers and report accuracy.
+"""Test the agent on questions with known answers and report accuracy and cost.
 
-    python agent/evals.py
+    python agent/evals.py                       (the default model)
+    python agent/evals.py claude-sonnet-5-5     (another model)
 """
 
 import re
+import sys
+import time
 
 import anthropic
 
-from agent import MODEL, ask, load_api_key
+from agent import MODEL, PRICES, ask, load_api_key
+from eval_cases import GROUPS
+from tools import connect
 
-# (question, expected). A number must be within 0.5%, text must appear in the answer.
-# The two revenue figures match the companies' own reports.
-CASES = [
-    ("What was Apple's revenue, in billions, for the quarter ended 2025-06-28?", 94.036),
-    ("What was Nvidia's revenue, in billions, for the quarter ended 2025-07-27?", 46.743),
-    ("How many companies are in the dataset?", 21),
-    ("Which ticker has the largest market cap on the latest date?", "NVDA"),
-    ("What was Microsoft's closing price on the latest date?", 492.44),
-    ("Which Technology company has the highest P/E ratio on the latest date? Give the ticker.", "NOW"),
-    ("What is the Technology sector's cap-weighted P/E on the latest date?", 31.14),
-    ("What was AAPL's highest split-adjusted closing price? Give the price.", 340.08),
-    ("Which ticker had the highest single-day trading volume?", "NVDA"),
-    ("Which companies have price-to-sales left empty because they are banks? Give tickers.", ["C", "JPM"]),
-]
+# Asking for a final line lets us grade the answer, not the explanation around it.
+INSTRUCTIONS = """
+End with one line starting 'ANSWER:' containing only the answer. If the data doesn't
+have it, or you can't do what was asked, write 'ANSWER: NOT AVAILABLE'."""
 
 
-def is_correct(answer: str, expected) -> bool:
+def correct_answer(expected):
+    """Run the query when the expected answer is one, otherwise return it as is."""
+    if not (isinstance(expected, str) and expected.startswith("select")):
+        return expected
+    con = connect()
+    rows = con.execute(expected).fetchall()
+    con.close()
+    values = [value if isinstance(value, (int, float)) else str(value)
+              for row in rows for value in row]
+    return values[0] if len(values) == 1 else values
+
+
+def tickers_in(text):
+    con = connect()
+    known = {ticker for (ticker,) in con.execute("select ticker from dim_companies").fetchall()}
+    con.close()
+    return known & set(re.findall(r"[A-Z]+", text))
+
+
+def is_correct(answer, expected) -> bool:
+    """Numbers must be within 0.5%. A list must have every item and no extra tickers."""
     if isinstance(expected, list):
-        return all(is_correct(answer, item) for item in expected)
+        wanted = set(expected) & tickers_in(" ".join(expected))
+        return tickers_in(answer) == wanted and all(is_correct(answer, item) for item in expected)
     if isinstance(expected, str):
-        return re.search(rf"\b{expected}\b", answer) is not None
-    numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", answer.replace(",", ""))]
-    return any(abs(n - expected) <= 0.005 * expected for n in numbers)
+        return re.search(rf"\b{re.escape(expected)}\b", answer) is not None
+    numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", answer.replace(",", ""))]
+    return any(abs(n - expected) <= 0.005 * abs(expected) for n in numbers)
 
 
 def main():
+    model = sys.argv[1] if len(sys.argv) > 1 else MODEL
+    if model not in PRICES:
+        sys.exit(f"Pick one of: {', '.join(PRICES)}")
     load_api_key()
     client = anthropic.Anthropic()
-    passed = 0
+    total_passed = total = total_cost = 0
+    start = time.time()
 
-    for question, expected in CASES:
-        # ask for a final line so we grade the answer, not the explanation around it
-        prompt = question + "\nEnd with one line starting 'ANSWER:' containing only the answer."
-        reply = ask(client, [{"role": "user", "content": prompt}], verbose=False)
-        answer = reply.split("ANSWER:")[-1].strip()
-        ok = is_correct(answer, expected)
-        passed += ok
-        print(f"{'PASS' if ok else 'FAIL'}  {question}")
-        if not ok:
-            print(f"      expected {expected}, got: {answer}")
+    for group, cases in GROUPS.items():
+        passed = 0
+        for question, expected in cases:
+            expected = correct_answer(expected)
+            reply, cost = ask(client, [{"role": "user", "content": question + INSTRUCTIONS}],
+                              model=model, verbose=False)
+            answer = reply.split("ANSWER:")[-1].strip()
+            ok = is_correct(answer, expected)
+            passed += ok
+            total_cost += cost
+            print(f"{'PASS' if ok else 'FAIL'}  {question}")
+            if not ok:
+                print(f"      expected {expected}, got: {answer}")
+        print(f"--- {group}: {passed}/{len(cases)}\n")
+        total_passed += passed
+        total += len(cases)
 
-    print(f"\nAccuracy: {passed}/{len(CASES)} ({passed / len(CASES):.0%}) with {MODEL}")
+    print(f"{model}: {total_passed}/{total} ({total_passed / total:.0%}), "
+          f"{total_cost / total * 100:.3f} cents and "
+          f"{(time.time() - start) / total:.1f} seconds per question")
 
 
 if __name__ == "__main__":

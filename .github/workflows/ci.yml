@@ -153,7 +153,7 @@ jobs:
           cache: 'pip'
 
       - name: Install
-        run: pip install duckdb pandas pyarrow pyyaml requests boto3
+        run: pip install duckdb pandas pyarrow pyyaml requests boto3 anthropic
 
       # Extraction rules that the fixtures can't cover, because the fixtures
       # are what extraction already produced.
@@ -166,6 +166,12 @@ jobs:
       # across a split, the quarter each trading day should be using).
       - name: Build models and check the output
         run: python tests/run_models_duckdb.py
+
+      # The agent's tools and loop, with a fake client instead of the API.
+      - name: Agent tests
+        run: |
+          python agent/build_db.py
+          python agent/test_agent.py
 
   build:
     name: Build and test against Snowflake

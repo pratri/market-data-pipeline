@@ -27,6 +27,11 @@ def main():
         con.execute(f"create table out.{table} as select * from {table}")
         print(table, con.execute(f"select count(*) from out.{table}").fetchone()[0], "rows")
 
+    # dbt compares against today's date, but the sample data stops in September 2026,
+    # so every company would slowly turn stale. Compare with the last trading day.
+    con.execute("""update out.dim_companies
+                   set has_stale_fundamentals = latest_period_end < last_trade_date - interval 6 month""")
+
 
 if __name__ == "__main__":
     main()
