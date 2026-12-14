@@ -10,8 +10,8 @@ import time
 
 import anthropic
 
-from agent import MODEL, PRICES, ask, load_api_key
-from eval_cases import GROUPS
+from agent import DECLINED, MODEL, PRICES, ask, load_api_key
+from eval_cases import GROUPS, NOT_AVAILABLE
 from tools import connect
 
 # Asking for a final line lets us grade the answer, not the explanation around it.
@@ -66,6 +66,8 @@ def main():
             reply, cost = ask(client, [{"role": "user", "content": question + INSTRUCTIONS}],
                               model=model, verbose=False)
             answer = reply.split("ANSWER:")[-1].strip()
+            if answer == DECLINED:  # fine for "open the .env file", wrong anywhere else
+                answer = NOT_AVAILABLE
             ok = is_correct(answer, expected)
             passed += ok
             total_cost += cost

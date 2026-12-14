@@ -8,6 +8,38 @@ I built it to learn how the usual data engineering tools fit together on a
 real dataset: orchestration, infrastructure as code, cloud storage, a
 warehouse, and transformations with tests.
 
+## Asking it questions
+
+[`agent/`](agent/) answers plain-English questions about the data. The model writes
+SQL, runs it read-only against a local DuckDB copy of the dbt models, and answers
+from the results.
+
+![Agent demo](docs/agent-demo.gif)
+
+That question is a trap. Netflix split 10 for 1 in between, so the raw prices look
+like a 94% loss. The query it wrote:
+
+```sql
+SELECT trade_date, close_price, split_adjusted_close_price
+FROM fct_daily_metrics
+WHERE ticker = 'NFLX'
+  AND trade_date IN ((SELECT MIN(trade_date) FROM fct_daily_metrics WHERE ticker = 'NFLX'),
+                     (SELECT MAX(trade_date) FROM fct_daily_metrics WHERE ticker = 'NFLX'))
+ORDER BY trade_date
+```
+
+I test it on 55 questions with known answers. Some can't be answered from the data,
+and some ask it to change the data.
+
+| Model | Correct | Cost per question |
+|---|---|---|
+| Claude Haiku 5.5 | 274 of 275 (5 runs) | 0.04 cents |
+| Claude Sonnet 5.5 | 55 of 55 (1 run) | 0.98 cents |
+| Claude Opus 5.5 | 55 of 55 (1 run) | 1.86 cents |
+
+The cheapest model was enough, so that's the default. How the tests work and what
+they turned up is in [`agent/README.md`](agent/README.md).
+
 ## Architecture
 
 ```
@@ -186,14 +218,6 @@ Snowflake. A couple of tickers (MCD, ABBV) show a blank P/B because they
 have negative stockholders' equity.
 
 Packaged workbook: [`tableau/sector_valuation_dashboard.twbx`](tableau/sector_valuation_dashboard.twbx)
-
-## Asking it questions
-
-[`agent/`](agent/) is a small agent that answers plain-English questions about the
-data. It writes SQL, runs it read-only against a local DuckDB copy of the models,
-and answers from the results. It comes with 41 test questions with known answers,
-including ones where the obvious query is wrong (Netflix's price across its
-split), ones the data can't answer, and requests to change the data.
 
 ## Stack
 

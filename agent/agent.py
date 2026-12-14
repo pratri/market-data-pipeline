@@ -20,6 +20,7 @@ PRICES = {
     "claude-opus-5-5": (4.00, 20.00, 0.20),
 }
 MAX_TURNS = 10  # so a confused model can't loop forever
+DECLINED = "The model declined to answer that."
 
 
 def load_api_key():
@@ -58,7 +59,7 @@ Notes:
   so use it to compare prices over time.
 
 Get every number from a query, never from memory. If the data can't answer the
-question, say so. Keep answers short."""
+question, say so. Give percents and ratios to two decimals. Keep answers short."""
 
 
 def price(usage, model):
@@ -115,7 +116,7 @@ def ask(client, messages, model=MODEL, verbose=True):
         return "Stopped: too many tool calls.", cost
 
     if response.stop_reason == "refusal":
-        return "The model declined to answer that.", cost
+        return DECLINED, cost
     return "".join(block.text for block in response.content if block.type == "text"), cost
 
 

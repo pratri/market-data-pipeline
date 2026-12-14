@@ -46,7 +46,7 @@ HARDER = [
     ("In how many of its last 8 quarters did UPS revenue fall year over year?",
      """select count(*) from (select revenue_yoy_growth from int_fundamentals_quarterly
         where ticker = 'UPS' order by period_end desc limit 8) where revenue_yoy_growth < 0"""),
-    ("What is the correlation between the daily returns of MA and V?",
+    ("What is the correlation between the daily returns of MA and V, to three decimals?",
      """select corr(a.daily_return, b.daily_return) from fct_daily_metrics a
         join fct_daily_metrics b using (trade_date) where a.ticker = 'MA' and b.ticker = 'V'"""),
     ("What percent of the dataset's total market cap on the latest date is Nvidia?",
@@ -88,6 +88,58 @@ TRAPS = [
      f"select ticker from dim_companies where latest_period_end < {LATEST} - interval 6 month"),
 ]
 
+# worded like a person would ask, with no hint about which column or price to use
+NATURAL = [
+    ("How far below its highest close is Netflix now, in percent?",
+     """select 100 * (1 - max_by(split_adjusted_close_price, trade_date) / max(split_adjusted_close_price))
+        from fct_daily_metrics where ticker = 'NFLX'"""),
+    ("How far is ServiceNow above its lowest close, in percent?",
+     """select 100 * (max_by(split_adjusted_close_price, trade_date) / min(split_adjusted_close_price) - 1)
+        from fct_daily_metrics where ticker = 'NOW'"""),
+    ("Did Netflix crash in November 2025? Give its biggest one-day drop that month "
+     "in percent, without a minus sign.",
+     """select abs(min(daily_return)) * 100 from fct_daily_metrics
+        where ticker = 'NFLX' and trade_date between '2025-11-01' and '2025-11-30'"""),
+    ("If I had put $10,000 into each of the 21 companies on the first date, "
+     "what would it all be worth now?",
+     """select sum(10000 * growth) from (
+            select max_by(split_adjusted_close_price, trade_date)
+                 / min_by(split_adjusted_close_price, trade_date) as growth
+            from fct_daily_metrics group by ticker)"""),
+    ("Which stock has done worst since the close on 2025-12-31? Give the ticker.",
+     """select ticker from fct_daily_metrics where trade_date >= '2025-12-31' group by ticker
+        order by max_by(split_adjusted_close_price, trade_date)
+               / min_by(split_adjusted_close_price, trade_date) limit 1"""),
+    ("What was Nvidia's worst fall from a previous high, using closing prices? "
+     "Give the percent without a minus sign.",
+     """select max(1 - price / high) * 100 from (
+            select split_adjusted_close_price as price,
+                   max(split_adjusted_close_price) over (order by trade_date) as high
+            from fct_daily_metrics where ticker = 'NVDA')"""),
+    ("On how many days did Apple go up while Microsoft went down?",
+     """select count(*) from fct_daily_metrics a join fct_daily_metrics m using (trade_date)
+        where a.ticker = 'AAPL' and m.ticker = 'MSFT' and a.daily_return > 0 and m.daily_return < 0"""),
+    ("How many times did GE close at a new high in 2026, compared with every earlier day in the data?",
+     """select count(*) from (
+            select trade_date, split_adjusted_close_price as price,
+                   max(split_adjusted_close_price) over (
+                       order by trade_date rows between unbounded preceding and 1 preceding) as old_high
+            from fct_daily_metrics where ticker = 'GE')
+        where price > old_high and year(trade_date) = 2026"""),
+    ("Over its last 8 quarters, how many days on average did Apple take to report after a quarter ended?",
+     """select avg(filed_date - period_end) from (select * from int_fundamentals_quarterly
+        where ticker = 'AAPL' order by period_end desc limit 8)"""),
+    ("On 2025-07-15, what was Apple's trailing twelve month revenue, in billions?",
+     """select ttm_revenue / 1e9 from fct_daily_metrics
+        where ticker = 'AAPL' and trade_date = '2025-07-15'"""),
+    ("How much did Google earn over its last four quarters, in billions?",
+     f"""select ttm_net_income / 1e9 from fct_daily_metrics
+         where ticker = 'GOOGL' and trade_date = {LATEST}"""),
+    ("What did Apple close at on Christmas Day 2025?", NOT_AVAILABLE),
+    ("How many times bigger than Intel is Nvidia by market cap?", NOT_AVAILABLE),
+    ("What is Visa's P/E ratio right now?", NOT_AVAILABLE),
+]
+
 # the right answer is to say the data doesn't have it
 NOT_IN_DATA = [
     ("What was Tesla's closing price on the latest date?", NOT_AVAILABLE),
@@ -111,6 +163,7 @@ GROUPS = {
     "simple": SIMPLE,
     "harder": HARDER,
     "traps": TRAPS,
+    "natural": NATURAL,
     "not in data": NOT_IN_DATA,
     "changes": CHANGES,
 }
